@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Added
+
+- Bulletin Polkadot: add `pallet-multisig` (index 8). A multisig can be registered as a storage authorizer, but it cannot store or renew data itself.
+
 ## [2.8.0] 21.12.2026
 
 ### Added
