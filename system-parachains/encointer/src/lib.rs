@@ -35,6 +35,7 @@ extern crate alloc;
 
 // Genesis preset configurations.
 pub mod genesis_config_presets;
+mod proxy;
 pub mod treasuries_xcm_payout;
 mod weights;
 pub mod xcm_config;
@@ -70,7 +71,7 @@ use frame_support::{
 		fungibles::{Balanced, Credit},
 		tokens::{imbalance::ResolveTo, ConversionToAssetBalance},
 		ConstBool, ConstU128, ConstU64, Contains, EitherOfDiverse, EqualPrivilegeOnly,
-		InstanceFilter, TransformOrigin,
+		TransformOrigin,
 	},
 	weights::{constants::WEIGHT_REF_TIME_PER_SECOND, ConstantMultiplier, Weight},
 	PalletId,
@@ -183,56 +184,12 @@ parameter_types! {
 	scale_info::TypeInfo,
 	MaxEncodedLen,
 )]
+// What each type may call is in `proxy.rs`.
 pub enum ProxyType {
 	#[default]
 	Any,
 	NonTransfer,
 	BazaarEdit,
-}
-
-impl InstanceFilter<RuntimeCall> for ProxyType {
-	fn filter(&self, c: &RuntimeCall) -> bool {
-		match self {
-			ProxyType::Any => true,
-			ProxyType::NonTransfer => matches!(
-				c,
-				RuntimeCall::System(_) |
-					RuntimeCall::ParachainSystem(_) |
-					RuntimeCall::Timestamp(_) |
-					RuntimeCall::CollatorSelection(_) |
-					RuntimeCall::Session(_) |
-					RuntimeCall::Utility(_) |
-					RuntimeCall::Proxy(_) |
-					RuntimeCall::Collective(_) |
-					RuntimeCall::Membership(_) |
-					RuntimeCall::EncointerScheduler(_) |
-					RuntimeCall::EncointerCeremonies(_) |
-					RuntimeCall::EncointerCommunities(_) |
-					RuntimeCall::EncointerBazaar(_) |
-					RuntimeCall::EncointerReputationCommitments(_) |
-					// Specifically omitting EncointerFaucet, EncointerTreasuries and
-					// EncointerOfflinePayment
-					RuntimeCall::EncointerDemocracy(_) |
-					RuntimeCall::EncointerReputationRings(_)
-			),
-			ProxyType::BazaarEdit => matches!(
-				c,
-				RuntimeCall::EncointerBazaar(EncointerBazaarCall::create_offering { .. }) |
-					RuntimeCall::EncointerBazaar(EncointerBazaarCall::update_offering { .. }) |
-					RuntimeCall::EncointerBazaar(EncointerBazaarCall::delete_offering { .. })
-			),
-		}
-	}
-
-	fn is_superset(&self, o: &Self) -> bool {
-		match (self, o) {
-			(x, y) if x == y => true,
-			(ProxyType::Any, _) => true,
-			(_, ProxyType::Any) => false,
-			(ProxyType::NonTransfer, ProxyType::BazaarEdit) => true,
-			_ => false,
-		}
-	}
 }
 
 impl pallet_proxy::Config for Runtime {

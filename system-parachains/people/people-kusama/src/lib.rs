@@ -23,6 +23,7 @@ extern crate alloc;
 // Genesis preset configurations.
 pub mod genesis_config_presets;
 pub mod people;
+mod proxy;
 #[cfg(test)]
 mod tests;
 mod weights;
@@ -40,7 +41,7 @@ use frame_support::{
 	parameter_types,
 	traits::{
 		tokens::imbalance::ResolveTo, ConstBool, ConstU32, ConstU64, ConstU8, EitherOf,
-		EitherOfDiverse, Everything, InstanceFilter, TransformOrigin,
+		EitherOfDiverse, Everything, TransformOrigin,
 	},
 	weights::{ConstantMultiplier, Weight},
 	PalletId,
@@ -535,6 +536,7 @@ impl pallet_multisig::Config for Runtime {
 	MaxEncodedLen,
 	scale_info::TypeInfo,
 )]
+// What each type may call is in `proxy.rs`.
 pub enum ProxyType {
 	/// Fully permissioned proxy. Can execute any call on behalf of _proxied_.
 	#[default]
@@ -549,86 +551,6 @@ pub enum ProxyType {
 	IdentityJudgement,
 	/// Collator selection proxy. Can execute calls related to collator selection mechanism.
 	Collator,
-}
-
-impl InstanceFilter<RuntimeCall> for ProxyType {
-	fn filter(&self, c: &RuntimeCall) -> bool {
-		match self {
-			ProxyType::Any => true,
-			ProxyType::NonTransfer => matches!(
-				c,
-				RuntimeCall::System(_) |
-					RuntimeCall::ParachainSystem(_) |
-					RuntimeCall::Timestamp(_) |
-					RuntimeCall::CollatorSelection(_) |
-					RuntimeCall::Session(_) |
-					RuntimeCall::Utility(_) |
-					RuntimeCall::Multisig(_) |
-					RuntimeCall::Proxy(_) |
-					// We don't allow:
-					// `request_judgement` puts up a deposit to transfer to a registrar,
-					// `set_subs` and `add_sub` will take and repatriate deposits from the proxied
-					// account, should not be allowed.
-					RuntimeCall::Identity(pallet_identity::Call::add_registrar { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::set_identity { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::clear_identity { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::cancel_request { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::set_fee { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::set_account_id { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::set_fields { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::provide_judgement { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::kill_identity { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::rename_sub { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::remove_sub { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::quit_sub { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::add_username_authority { .. }) |
-					RuntimeCall::Identity(
-						pallet_identity::Call::remove_username_authority { .. }
-					) | RuntimeCall::Identity(pallet_identity::Call::set_username_for { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::accept_username { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::remove_expired_approval { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::set_primary_username { .. })
-			),
-			ProxyType::CancelProxy => matches!(
-				c,
-				RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }) |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-			ProxyType::Identity => {
-				matches!(
-					c,
-					RuntimeCall::Identity { .. } |
-						RuntimeCall::Utility { .. } |
-						RuntimeCall::Multisig { .. }
-				)
-			},
-			ProxyType::IdentityJudgement => matches!(
-				c,
-				RuntimeCall::Identity(pallet_identity::Call::provide_judgement { .. }) |
-					RuntimeCall::Utility(..) |
-					RuntimeCall::Multisig { .. }
-			),
-			ProxyType::Collator => matches!(
-				c,
-				RuntimeCall::CollatorSelection { .. } |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-		}
-	}
-
-	fn is_superset(&self, o: &Self) -> bool {
-		match (self, o) {
-			(x, y) if x == y => true,
-			(ProxyType::Any, _) => true,
-			(_, ProxyType::Any) => false,
-			(ProxyType::Identity, ProxyType::IdentityJudgement) => true,
-			(ProxyType::NonTransfer, ProxyType::IdentityJudgement) => true,
-			(ProxyType::NonTransfer, ProxyType::Collator) => true,
-			_ => false,
-		}
-	}
 }
 
 parameter_types! {

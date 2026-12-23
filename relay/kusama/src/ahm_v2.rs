@@ -25,7 +25,7 @@ pub mod lockdown;
 use crate::{
 	xcm_config::{Broker, XcmRouter},
 	AccountId, AccumulateForwardPalletId, BrokerId, BrokerPalletId, CrowdloanId,
-	DelegatedStakingPalletId, OnDemandPalletId, PoolsPalletId, ProxyType, Runtime, RuntimeEvent,
+	DelegatedStakingPalletId, OnDemandPalletId, PoolsPalletId, Runtime, RuntimeEvent,
 	SocietyPalletId, Timestamp, TransparentProxyType, TreasuryPalletId,
 };
 use alloc::vec::Vec;
@@ -36,6 +36,7 @@ use frame_support::{
 use frame_system::EnsureRoot;
 use kusama_runtime_constants::{
 	currency::{EXISTENTIAL_DEPOSIT, UNITS},
+	proxy::ProxyType,
 	system_parachain::ASSET_HUB_ID,
 };
 use migrator_types::PortableProxyType;
@@ -111,8 +112,9 @@ impl TryFrom<TransparentProxyType> for PortableProxyType {
 
 #[cfg(test)]
 mod tests {
-	use crate::{ProxyType, Runtime, RuntimeCall, TransparentProxyType};
+	use crate::{Runtime, RuntimeCall, TransparentProxyType};
 	use codec::Encode;
+	use kusama_runtime_constants::proxy::ProxyType;
 	use migrator_types::PortableProxyType;
 	use pallet_ct_migrator::{Rc2MigratorCall, Rc2RuntimeCall};
 

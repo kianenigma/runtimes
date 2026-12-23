@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- All runtimes: the proxy filters moved to a `proxy.rs` per runtime, where each proxy type lists every pallet as allowed or denied. A new pallet does not compile until every proxy type classifies it. What each proxy type allows is unchanged.
+
 ### Fixed
 
 - Polkadot Relay: recount four HRMP pending request counters that still include requests to offboarded recipients.

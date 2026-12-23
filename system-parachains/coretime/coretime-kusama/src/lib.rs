@@ -30,6 +30,7 @@ mod ahm_v2;
 mod coretime;
 // Genesis preset configurations.
 pub mod genesis_config_presets;
+mod proxy;
 #[cfg(test)]
 mod tests;
 mod weights;
@@ -46,7 +47,7 @@ use frame_support::{
 	parameter_types,
 	traits::{
 		tokens::imbalance::ResolveTo, ConstBool, ConstU32, ConstU64, ConstU8, Contains, EitherOf,
-		EitherOfDiverse, EverythingBut, InstanceFilter, TransformOrigin,
+		EitherOfDiverse, EverythingBut, TransformOrigin,
 	},
 	weights::{ConstantMultiplier, Weight},
 	PalletId,
@@ -581,6 +582,7 @@ impl pallet_multisig::Config for Runtime {
 	MaxEncodedLen,
 	scale_info::TypeInfo,
 )]
+// What each type may call is in `proxy.rs`.
 pub enum ProxyType {
 	/// Fully permissioned proxy. Can execute any call on behalf of _proxied_.
 	#[default]
@@ -601,87 +603,6 @@ pub enum ProxyType {
 	/// migrated from the Relay Chain keep it so they work once it is.
 	#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 	ParaRegistration,
-}
-
-impl InstanceFilter<RuntimeCall> for ProxyType {
-	fn filter(&self, c: &RuntimeCall) -> bool {
-		match self {
-			ProxyType::Any => true,
-			ProxyType::NonTransfer => matches!(
-				c,
-				RuntimeCall::System(_) |
-					RuntimeCall::ParachainSystem(_) |
-					RuntimeCall::Timestamp(_) |
-					RuntimeCall::CollatorSelection(_) |
-					RuntimeCall::Session(_) |
-					RuntimeCall::Utility(_) |
-					RuntimeCall::Multisig(_) |
-					RuntimeCall::Proxy(_) |
-					// We don't allow `purchase`, `renew`, `transfer`, `purchase_credit`,
-					// `pool` doesn't transfer, but it defines the account to be paid for contributions,
-					// `assign` is essentially a transfer of a region NFT.
-					RuntimeCall::Broker(pallet_broker::Call::claim_revenue { .. }) |
-					RuntimeCall::Broker(pallet_broker::Call::drop_region { .. }) |
-					RuntimeCall::Broker(pallet_broker::Call::drop_contribution { .. }) |
-					RuntimeCall::Broker(pallet_broker::Call::drop_history { .. }) |
-					RuntimeCall::Broker(pallet_broker::Call::drop_renewal { .. })
-			),
-			ProxyType::CancelProxy => matches!(
-				c,
-				RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }) |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-			ProxyType::Broker => {
-				matches!(
-					c,
-					RuntimeCall::Broker { .. } |
-						RuntimeCall::Utility { .. } |
-						RuntimeCall::Multisig { .. }
-				)
-			},
-			ProxyType::CoretimeRenewer => {
-				matches!(
-					c,
-					RuntimeCall::Broker(pallet_broker::Call::renew { .. }) |
-						RuntimeCall::Utility { .. } |
-						RuntimeCall::Multisig { .. }
-				)
-			},
-			ProxyType::OnDemandPurchaser => {
-				matches!(
-					c,
-					RuntimeCall::Broker(pallet_broker::Call::purchase_credit { .. }) |
-						RuntimeCall::Utility { .. } |
-						RuntimeCall::Multisig { .. }
-				)
-			},
-			ProxyType::Collator => matches!(
-				c,
-				RuntimeCall::CollatorSelection { .. } |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-			// TODO(ahm-v2): the registrar calls, once the control plane is on this chain.
-			// `NonTransfer` is a superset of this type, so it has to allow them as well.
-			#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
-			ProxyType::ParaRegistration => false,
-		}
-	}
-
-	fn is_superset(&self, o: &Self) -> bool {
-		match (self, o) {
-			(x, y) if x == y => true,
-			(ProxyType::Any, _) => true,
-			(_, ProxyType::Any) => false,
-			(ProxyType::Broker, ProxyType::CoretimeRenewer) => true,
-			(ProxyType::Broker, ProxyType::OnDemandPurchaser) => true,
-			(ProxyType::NonTransfer, ProxyType::Collator) => true,
-			#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
-			(ProxyType::NonTransfer, ProxyType::ParaRegistration) => true,
-			_ => false,
-		}
-	}
 }
 
 parameter_types! {
