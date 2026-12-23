@@ -48,8 +48,9 @@ use xcm::v5::prelude::*;
 
 // stuff aliased to `parameters` pallet.
 use dynamic_params::staking_election::{
-	MaxElectingVoters, MaxEraDuration, MaxSignedSubmissions, MinerPages, SignedPhase,
-	TargetSnapshotPerBlock, UnsignedPhase,
+	BailoutGraceRatio, BaseDepositMultiplier, InitialBaseDeposit, MaxElectingVoters,
+	MaxEraDuration, MaxSignedSubmissions, MinerPages, SignedPhase, TargetSnapshotPerBlock,
+	UnsignedPhase,
 };
 
 parameter_types! {
@@ -212,44 +213,42 @@ impl multi_block::verifier::Config for Runtime {
 	type WeightInfo = weights::pallet_election_provider_multi_block_verifier::WeightInfo<Runtime>;
 }
 
-parameter_types! {
-	/// Initial base deposit for signed NPoS solution submissions
-	pub InitialBaseDeposit: Balance = 100 * UNITS;
-}
-
+/// The base deposit of a signed submission, growing geometrically with the queue length:
+/// `InitialBaseDeposit * BaseDepositMultiplier ^ existing_submitters`.
+///
+/// Both are dynamic parameters, see [`dynamic_params::staking_election`]. The pallet records the
+/// base deposit at registration, so changing them only affects later registrations.
+///
 /// ## Example
 /// ```
-/// use asset_hub_polkadot_runtime::staking::{GeometricDeposit, InitialBaseDeposit};
+/// use asset_hub_polkadot_runtime::staking::{GeometricDeposit, SignedDepositPerPage};
 /// use pallet_election_provider_multi_block::signed::CalculateBaseDeposit;
 /// use polkadot_runtime_constants::currency::UNITS;
 ///
-/// // Base deposit
-/// assert_eq!(GeometricDeposit::calculate_base_deposit(0), InitialBaseDeposit::get());
-/// assert_eq!(GeometricDeposit::calculate_base_deposit(1), 2 * InitialBaseDeposit::get());
-/// assert_eq!(GeometricDeposit::calculate_base_deposit(2), 4 * InitialBaseDeposit::get());
-/// // and so on
-///
-/// // Full 16 page deposit, to be paid on top of the above base
 /// sp_io::TestExternalities::default().execute_with(|| {
-/// let deposit = asset_hub_polkadot_runtime::staking::SignedDepositPerPage::get() * 16;
+///     // Base deposit
+///     assert_eq!(GeometricDeposit::calculate_base_deposit(0), 100 * UNITS);
+///     assert_eq!(GeometricDeposit::calculate_base_deposit(1), 200 * UNITS);
+///     assert_eq!(GeometricDeposit::calculate_base_deposit(2), 400 * UNITS);
+///     // and so on
+///
+///     // Full 16 page deposit, to be paid on top of the above base
+///     let deposit = SignedDepositPerPage::get() * 16;
 ///     assert_eq!(deposit, 10_6_369_600_000); // around 10.6 DOTs
 /// })
 /// ```
 pub struct GeometricDeposit;
 impl multi_block::signed::CalculateBaseDeposit<Balance> for GeometricDeposit {
 	fn calculate_base_deposit(existing_submitters: usize) -> Balance {
-		let start: Balance = InitialBaseDeposit::get();
-		let common: Balance = 2;
-		start.saturating_mul(common.saturating_pow(existing_submitters as u32))
+		let multiplier: Balance = BaseDepositMultiplier::get().max(1).into();
+		InitialBaseDeposit::get()
+			.saturating_mul(multiplier.saturating_pow(existing_submitters as u32))
 	}
 }
 
 // Parameters only regarding signed submission deposits/rewards.
 parameter_types! {
 	pub SignedDepositPerPage: Balance = system_para_deposit(1, NposCompactSolution16::max_encoded_len() as u32);
-	/// Bailing is rather disincentivized, as it can allow attackers to submit bad solutions, but
-	/// get away with it last minute. We don't refund any deposit.
-	pub BailoutGraceRatio: Perbill = Perbill::from_percent(0);
 	/// Invulnerable miners will pay this deposit only.
 	pub InvulnerableFixedDeposit: Balance = 10 * UNITS;
 	/// Being ejected is already paid for by the new submitter replacing you; no need to charge deposit.
@@ -908,6 +907,80 @@ mod tests {
 		assert!(is_inactive(&[(RelayConsensus, 0)]));
 		assert!(!is_inactive(&[(RelayConsensus, 1)]));
 		assert!(!is_inactive(&[(RelayConsensus, 0), (Collation, 1)]));
+	}
+
+	#[test]
+	fn signed_deposit_and_bail_follow_dynamic_params() {
+		use crate::{
+			governance::pallet_custom_origins::Origin::StakingAdmin, RuntimeHoldReason,
+			RuntimeOrigin, RuntimeParameters,
+		};
+		use dynamic_params::staking_election as params;
+		use frame_support::{
+			assert_ok,
+			traits::fungible::{Inspect, InspectHold, Mutate},
+		};
+		use multi_block::signed::HoldReason;
+
+		const BASE: Balance = 100 * UNITS;
+		type Signed = multi_block::signed::Pallet<Runtime>;
+
+		let acc = |i: u8| AccountId::from([i; 32]);
+		let held = |i: u8| {
+			let reason = RuntimeHoldReason::from(HoldReason::SignedSubmission);
+			Balances::balance_on_hold(&reason, &acc(i))
+		};
+		let register = |i: u8| {
+			assert_ok!(Balances::mint_into(&acc(i), 10_000 * UNITS));
+			assert_ok!(Signed::register(RuntimeOrigin::signed(acc(i)), Default::default()));
+			held(i)
+		};
+		let set = |param: params::Parameters| {
+			assert_ok!(crate::Parameters::set_parameter(
+				StakingAdmin.into(),
+				RuntimeParameters::StakingElection(param)
+			));
+		};
+
+		sp_io::TestExternalities::new_empty().execute_with(|| {
+			System::set_block_number(1);
+			multi_block::CurrentPhase::<Runtime>::put(multi_block::Phase::Signed(10));
+
+			// Defaults: doubles with each submission.
+			assert_eq!(register(1), BASE);
+			assert_eq!(register(2), 2 * BASE);
+			assert_eq!(register(3), 4 * BASE);
+
+			// Nothing is returned upon bailing.
+			let before = Balances::total_balance(&acc(3));
+			assert_ok!(Signed::bail(RuntimeOrigin::signed(acc(3))));
+			assert_eq!(held(3), 0);
+			assert_eq!(Balances::total_balance(&acc(3)), before - 4 * BASE);
+
+			// New parameters apply to new registrations only.
+			set(params::Parameters::InitialBaseDeposit(params::InitialBaseDeposit, Some(UNITS)));
+			set(params::Parameters::BaseDepositMultiplier(params::BaseDepositMultiplier, Some(3)));
+			assert_eq!(register(4), 9 * UNITS);
+			assert_eq!((held(1), held(2)), (BASE, 2 * BASE));
+
+			// A multiplier of 1 is flat, and 0 is the same.
+			for multiplier in [1, 0] {
+				set(params::Parameters::BaseDepositMultiplier(
+					params::BaseDepositMultiplier,
+					Some(multiplier),
+				));
+				assert_eq!(register(5 + multiplier as u8), UNITS);
+			}
+
+			// The grace ratio in force at the time of bailing applies.
+			set(params::Parameters::BailoutGraceRatio(
+				params::BailoutGraceRatio,
+				Some(Perbill::from_percent(25)),
+			));
+			let before = Balances::total_balance(&acc(4));
+			assert_ok!(Signed::bail(RuntimeOrigin::signed(acc(4))));
+			assert_eq!(Balances::total_balance(&acc(4)), before - 9 * UNITS * 3 / 4);
+		});
 	}
 
 	// TODO: in the future, make these tests use remote-ext and increase their longevity.
