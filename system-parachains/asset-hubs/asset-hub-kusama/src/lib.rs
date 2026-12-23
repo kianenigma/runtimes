@@ -1629,11 +1629,11 @@ pub mod dynamic_params {
 		///
 		/// `1` makes it flat, and `0` is treated as `1`.
 		#[codec(index = 8)]
-		pub static BaseDepositMultiplier: u32 = 2;
+		pub static BaseDepositMultiplier: u32 = 4;
 
 		/// Share of the deposit that is returned to a submitter who bails. The rest is slashed.
 		#[codec(index = 9)]
-		pub static BailoutGraceRatio: Perbill = Perbill::from_percent(0);
+		pub static BailoutGraceRatio: Perbill = Perbill::from_percent(25);
 	}
 
 	/// Parameters about the scheduler pallet.

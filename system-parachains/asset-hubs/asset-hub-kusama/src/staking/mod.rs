@@ -210,8 +210,8 @@ impl multi_block::verifier::Config for Runtime {
 /// sp_io::TestExternalities::default().execute_with(|| {
 ///     // Base deposit
 ///     assert_eq!(GeometricDeposit::calculate_base_deposit(0), UNITS / 10); // 0.1 KSM
-///     assert_eq!(GeometricDeposit::calculate_base_deposit(1), 2 * UNITS / 10); // 0.2 KSM
-///     assert_eq!(GeometricDeposit::calculate_base_deposit(2), 4 * UNITS / 10); // 0.4 KSM
+///     assert_eq!(GeometricDeposit::calculate_base_deposit(1), 4 * UNITS / 10); // 0.4 KSM
+///     assert_eq!(GeometricDeposit::calculate_base_deposit(2), 16 * UNITS / 10); // 1.6 KSM
 ///     // and so on
 ///
 ///     // Full 16 page deposit, to be paid on top of the above base
@@ -774,22 +774,22 @@ mod tests {
 			System::set_block_number(1);
 			multi_block::CurrentPhase::<Runtime>::put(multi_block::Phase::Signed(10));
 
-			// Defaults: doubles with each submission.
+			// Defaults: quadruples with each submission.
 			assert_eq!(register(1), BASE);
-			assert_eq!(register(2), 2 * BASE);
-			assert_eq!(register(3), 4 * BASE);
+			assert_eq!(register(2), 4 * BASE);
+			assert_eq!(register(3), 16 * BASE);
 
-			// Nothing is returned upon bailing.
+			// 25% is returned upon bailing.
 			let before = Balances::total_balance(&acc(3));
 			assert_ok!(Signed::bail(RuntimeOrigin::signed(acc(3))));
 			assert_eq!(held(3), 0);
-			assert_eq!(Balances::total_balance(&acc(3)), before - 4 * BASE);
+			assert_eq!(Balances::total_balance(&acc(3)), before - 16 * BASE * 3 / 4);
 
 			// New parameters apply to new registrations only.
 			set(params::Parameters::InitialBaseDeposit(params::InitialBaseDeposit, Some(UNITS)));
 			set(params::Parameters::BaseDepositMultiplier(params::BaseDepositMultiplier, Some(3)));
 			assert_eq!(register(4), 9 * UNITS);
-			assert_eq!((held(1), held(2)), (BASE, 2 * BASE));
+			assert_eq!((held(1), held(2)), (BASE, 4 * BASE));
 
 			// A multiplier of 1 is flat, and 0 is the same.
 			for multiplier in [1, 0] {
@@ -803,11 +803,11 @@ mod tests {
 			// The grace ratio in force at the time of bailing applies.
 			set(params::Parameters::BailoutGraceRatio(
 				params::BailoutGraceRatio,
-				Some(Perbill::from_percent(25)),
+				Some(Perbill::from_percent(50)),
 			));
 			let before = Balances::total_balance(&acc(4));
 			assert_ok!(Signed::bail(RuntimeOrigin::signed(acc(4))));
-			assert_eq!(Balances::total_balance(&acc(4)), before - 9 * UNITS * 3 / 4);
+			assert_eq!(Balances::total_balance(&acc(4)), before - 9 * UNITS / 2);
 		});
 	}
 

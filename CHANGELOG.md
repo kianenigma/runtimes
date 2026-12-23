@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- Asset Hub Polkadot and Kusama: the initial base deposit of signed election submissions, its multiplier per queued submission and the bailout grace ratio are dynamic parameters under `StakingElection`, which Root or `StakingAdmin` can change. On Kusama the multiplier goes from 4 to 2 and the bailout grace ratio from 25% to 0%, as on Polkadot, where all values stay the same.
+- Asset Hub Polkadot and Kusama: the initial base deposit of signed election submissions, its multiplier per queued submission and the bailout grace ratio are dynamic parameters under `StakingElection`, which Root or `StakingAdmin` can change. The default values are the same as before.
 
 ### Fixed
 
