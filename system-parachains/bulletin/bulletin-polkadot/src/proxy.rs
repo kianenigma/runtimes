@@ -19,15 +19,26 @@
 //! the allowed ones, then the denied ones, both in the order of the runtime definition. When
 //! editing this file:
 //!
-//! - Never add a `_` arm. Without one, a new pallet does not compile until every proxy type says
-//!   `true` or `false` for it, and neither does a new call of a pallet that is listed call by call.
-//! - `RuntimeCall::Pallet(..) => true` also allows every call the pallet gets in the future. Use it
-//!   only if the proxy type is meant for the whole pallet, otherwise list the calls.
-//! - `NonTransfer` makes a promise about each call, so it always lists the calls.
+//! - A pallet with at least one allowed call lists all its calls, each `true` or `false`. Never
+//!   write `RuntimeCall::Pallet(..) => true`: it would also allow the calls the pallet gets in the
+//!   future.
+//! - A pallet without allowed calls is `RuntimeCall::Pallet(..) => false`. This is the only
+//!   shorthand.
+//! - Never add a `_` arm.
+//!
+//! So a new pallet, or a new call of a pallet with allowed calls, does not compile until every
+//! proxy type concerned says `true` or `false` for it. Clippy and the test at the end of this file
+//! enforce these rules.
 //!
 //! `__Ignore` is a variant that FRAME adds to every `Call`. It can't be constructed.
 
-#![deny(clippy::wildcard_enum_match_arm)]
+#![deny(
+	clippy::allow_attributes_without_reason,
+	clippy::enum_glob_use,
+	clippy::match_wildcard_for_single_variants,
+	clippy::wildcard_enum_match_arm,
+	unreachable_patterns
+)]
 
 use crate::{ProxyType, RuntimeCall};
 use frame_support::traits::InstanceFilter;
@@ -55,7 +66,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 /// Filter of [`ProxyType::Staking`].
 fn staking(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: the calls marked `true`.
+		// Pallets with allowed calls: every call is listed.
 		RuntimeCall::Utility(call) => match call {
 			pallet_utility::Call::batch { .. } => true,
 			pallet_utility::Call::as_derivative { .. } => false,
@@ -91,7 +102,7 @@ fn staking(c: &RuntimeCall) -> bool {
 			pallet_session::Call::__Ignore(..) => false,
 		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -112,7 +123,7 @@ fn staking(c: &RuntimeCall) -> bool {
 /// Filter of [`ProxyType::StakingOperator`].
 fn staking_operator(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: the calls marked `true`.
+		// Pallets with allowed calls: every call is listed.
 		RuntimeCall::Utility(call) => match call {
 			pallet_utility::Call::batch { .. } => true,
 			pallet_utility::Call::as_derivative { .. } => false,
@@ -130,7 +141,7 @@ fn staking_operator(c: &RuntimeCall) -> bool {
 			pallet_session::Call::__Ignore(..) => false,
 		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -146,5 +157,24 @@ fn staking_operator(c: &RuntimeCall) -> bool {
 		RuntimeCall::TransactionStorage(..) => false,
 		RuntimeCall::HopPromotion(..) => false,
 		RuntimeCall::DataRenewal(..) => false,
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	/// Clippy can't reject `RuntimeCall::Pallet(..) => true`, so this test does.
+	#[test]
+	fn pallets_are_denied_or_list_their_calls() {
+		for (i, line) in include_str!("proxy.rs").lines().enumerate() {
+			let line = line.trim();
+			if line.starts_with("RuntimeCall::") {
+				assert!(
+					line.ends_with("(call) => match call {") || line.ends_with("(..) => false,"),
+					"proxy.rs:{}: list the calls of this pallet, or deny all of them: {line}",
+					i + 1,
+				);
+			}
+			assert!(!line.starts_with("_ => true"), "proxy.rs:{}: catch-all that allows", i + 1);
+		}
 	}
 }

@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- All runtimes: the proxy filters moved to a `proxy.rs` per runtime, where each proxy type lists every pallet as allowed or denied. A new pallet does not compile until every proxy type classifies it. What each proxy type allows is unchanged.
+- All runtimes: the proxy filters moved to a `proxy.rs` per runtime, where each proxy type either denies a whole pallet or lists all its calls as allowed or denied. A new pallet, or a new call in a listed pallet, does not compile until it is classified. What each proxy type allows is unchanged.
 
 ### Fixed
 

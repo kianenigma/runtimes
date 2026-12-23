@@ -19,15 +19,26 @@
 //! the allowed ones, then the denied ones, both in the order of the runtime definition. When
 //! editing this file:
 //!
-//! - Never add a `_` arm. Without one, a new pallet does not compile until every proxy type says
-//!   `true` or `false` for it, and neither does a new call of a pallet that is listed call by call.
-//! - `RuntimeCall::Pallet(..) => true` also allows every call the pallet gets in the future. Use it
-//!   only if the proxy type is meant for the whole pallet, otherwise list the calls.
-//! - `NonTransfer` makes a promise about each call, so it always lists the calls.
+//! - A pallet with at least one allowed call lists all its calls, each `true` or `false`. Never
+//!   write `RuntimeCall::Pallet(..) => true`: it would also allow the calls the pallet gets in the
+//!   future.
+//! - A pallet without allowed calls is `RuntimeCall::Pallet(..) => false`. This is the only
+//!   shorthand.
+//! - Never add a `_` arm.
+//!
+//! So a new pallet, or a new call of a pallet with allowed calls, does not compile until every
+//! proxy type concerned says `true` or `false` for it. Clippy and the test at the end of this file
+//! enforce these rules.
 //!
 //! `__Ignore` is a variant that FRAME adds to every `Call`. It can't be constructed.
 
-#![deny(clippy::wildcard_enum_match_arm)]
+#![deny(
+	clippy::allow_attributes_without_reason,
+	clippy::enum_glob_use,
+	clippy::match_wildcard_for_single_variants,
+	clippy::wildcard_enum_match_arm,
+	unreachable_patterns
+)]
 
 use crate::{fellowship, ProxyType, Runtime, RuntimeCall};
 use frame_support::traits::InstanceFilter;
@@ -84,10 +95,13 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 /// Filter of [`ProxyType::NonTransfer`].
 fn non_transfer(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: the calls marked `true`.
-		// The only pallet with a `_` arm: `System::do_task` exists only if a crate in the same
-		// build enables `frame-system/experimental`, so it can't be named here.
-		#[allow(clippy::wildcard_enum_match_arm, clippy::match_like_matches_macro)]
+		// Pallets with allowed calls: every call is listed.
+		#[allow(
+			clippy::wildcard_enum_match_arm,
+			clippy::match_like_matches_macro,
+			reason = "`do_task` exists only if a crate in the same build enables \
+				`frame-system/experimental`, so it can't be named here"
+		)]
 		RuntimeCall::System(call) => match call {
 			frame_system::Call::remark { .. } => true,
 			frame_system::Call::set_heap_pages { .. } => true,
@@ -317,7 +331,7 @@ fn non_transfer(c: &RuntimeCall) -> bool {
 			pallet_treasury::Call::__Ignore(..) => false,
 		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::ParachainInfo(..) => false,
 		RuntimeCall::Balances(..) => false,
 		RuntimeCall::XcmpQueue(..) => false,
@@ -335,11 +349,26 @@ fn non_transfer(c: &RuntimeCall) -> bool {
 /// Filter of [`ProxyType::CancelProxy`].
 fn cancel_proxy(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: every call.
-		RuntimeCall::Utility(..) => true,
-		RuntimeCall::Multisig(..) => true,
-
-		// Allowed: the calls marked `true`.
+		// Pallets with allowed calls: every call is listed.
+		RuntimeCall::Utility(call) => match call {
+			pallet_utility::Call::batch { .. } => true,
+			pallet_utility::Call::as_derivative { .. } => true,
+			pallet_utility::Call::batch_all { .. } => true,
+			pallet_utility::Call::dispatch_as { .. } => true,
+			pallet_utility::Call::force_batch { .. } => true,
+			pallet_utility::Call::with_weight { .. } => true,
+			pallet_utility::Call::if_else { .. } => true,
+			pallet_utility::Call::dispatch_as_fallible { .. } => true,
+			pallet_utility::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::Multisig(call) => match call {
+			pallet_multisig::Call::as_multi_threshold_1 { .. } => true,
+			pallet_multisig::Call::as_multi { .. } => true,
+			pallet_multisig::Call::approve_as_multi { .. } => true,
+			pallet_multisig::Call::cancel_as_multi { .. } => true,
+			pallet_multisig::Call::poke_deposit { .. } => true,
+			pallet_multisig::Call::__Ignore(..) => false,
+		},
 		RuntimeCall::Proxy(call) => match call {
 			pallet_proxy::Call::proxy { .. } => false,
 			pallet_proxy::Call::add_proxy { .. } => false,
@@ -355,7 +384,7 @@ fn cancel_proxy(c: &RuntimeCall) -> bool {
 			pallet_proxy::Call::__Ignore(..) => false,
 		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -391,12 +420,40 @@ fn cancel_proxy(c: &RuntimeCall) -> bool {
 /// Filter of [`ProxyType::Collator`].
 fn collator(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: every call.
-		RuntimeCall::CollatorSelection(..) => true,
-		RuntimeCall::Utility(..) => true,
-		RuntimeCall::Multisig(..) => true,
+		// Pallets with allowed calls: every call is listed.
+		RuntimeCall::CollatorSelection(call) => match call {
+			pallet_collator_selection::Call::set_invulnerables { .. } => true,
+			pallet_collator_selection::Call::set_desired_candidates { .. } => true,
+			pallet_collator_selection::Call::set_candidacy_bond { .. } => true,
+			pallet_collator_selection::Call::register_as_candidate { .. } => true,
+			pallet_collator_selection::Call::leave_intent { .. } => true,
+			pallet_collator_selection::Call::add_invulnerable { .. } => true,
+			pallet_collator_selection::Call::remove_invulnerable { .. } => true,
+			pallet_collator_selection::Call::update_bond { .. } => true,
+			pallet_collator_selection::Call::take_candidate_slot { .. } => true,
+			pallet_collator_selection::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::Utility(call) => match call {
+			pallet_utility::Call::batch { .. } => true,
+			pallet_utility::Call::as_derivative { .. } => true,
+			pallet_utility::Call::batch_all { .. } => true,
+			pallet_utility::Call::dispatch_as { .. } => true,
+			pallet_utility::Call::force_batch { .. } => true,
+			pallet_utility::Call::with_weight { .. } => true,
+			pallet_utility::Call::if_else { .. } => true,
+			pallet_utility::Call::dispatch_as_fallible { .. } => true,
+			pallet_utility::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::Multisig(call) => match call {
+			pallet_multisig::Call::as_multi_threshold_1 { .. } => true,
+			pallet_multisig::Call::as_multi { .. } => true,
+			pallet_multisig::Call::approve_as_multi { .. } => true,
+			pallet_multisig::Call::cancel_as_multi { .. } => true,
+			pallet_multisig::Call::poke_deposit { .. } => true,
+			pallet_multisig::Call::__Ignore(..) => false,
+		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -432,13 +489,59 @@ fn collator(c: &RuntimeCall) -> bool {
 /// Filter of [`ProxyType::Alliance`].
 fn alliance(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: every call.
-		RuntimeCall::Utility(..) => true,
-		RuntimeCall::Multisig(..) => true,
-		RuntimeCall::Alliance(..) => true,
-		RuntimeCall::AllianceMotion(..) => true,
+		// Pallets with allowed calls: every call is listed.
+		RuntimeCall::Utility(call) => match call {
+			pallet_utility::Call::batch { .. } => true,
+			pallet_utility::Call::as_derivative { .. } => true,
+			pallet_utility::Call::batch_all { .. } => true,
+			pallet_utility::Call::dispatch_as { .. } => true,
+			pallet_utility::Call::force_batch { .. } => true,
+			pallet_utility::Call::with_weight { .. } => true,
+			pallet_utility::Call::if_else { .. } => true,
+			pallet_utility::Call::dispatch_as_fallible { .. } => true,
+			pallet_utility::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::Multisig(call) => match call {
+			pallet_multisig::Call::as_multi_threshold_1 { .. } => true,
+			pallet_multisig::Call::as_multi { .. } => true,
+			pallet_multisig::Call::approve_as_multi { .. } => true,
+			pallet_multisig::Call::cancel_as_multi { .. } => true,
+			pallet_multisig::Call::poke_deposit { .. } => true,
+			pallet_multisig::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::Alliance(call) => match call {
+			pallet_alliance::Call::propose { .. } => true,
+			pallet_alliance::Call::vote { .. } => true,
+			pallet_alliance::Call::init_members { .. } => true,
+			pallet_alliance::Call::disband { .. } => true,
+			pallet_alliance::Call::set_rule { .. } => true,
+			pallet_alliance::Call::announce { .. } => true,
+			pallet_alliance::Call::remove_announcement { .. } => true,
+			pallet_alliance::Call::join_alliance { .. } => true,
+			pallet_alliance::Call::nominate_ally { .. } => true,
+			pallet_alliance::Call::elevate_ally { .. } => true,
+			pallet_alliance::Call::give_retirement_notice { .. } => true,
+			pallet_alliance::Call::retire { .. } => true,
+			pallet_alliance::Call::kick_member { .. } => true,
+			pallet_alliance::Call::add_unscrupulous_items { .. } => true,
+			pallet_alliance::Call::remove_unscrupulous_items { .. } => true,
+			pallet_alliance::Call::close { .. } => true,
+			pallet_alliance::Call::abdicate_fellow_status { .. } => true,
+			pallet_alliance::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::AllianceMotion(call) => match call {
+			pallet_collective::Call::set_members { .. } => true,
+			pallet_collective::Call::execute { .. } => true,
+			pallet_collective::Call::propose { .. } => true,
+			pallet_collective::Call::vote { .. } => true,
+			pallet_collective::Call::disapprove_proposal { .. } => true,
+			pallet_collective::Call::close { .. } => true,
+			pallet_collective::Call::kill { .. } => true,
+			pallet_collective::Call::release_proposal_cost { .. } => true,
+			pallet_collective::Call::__Ignore(..) => false,
+		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -473,14 +576,64 @@ fn alliance(c: &RuntimeCall) -> bool {
 /// Filter of [`ProxyType::Fellowship`].
 fn fellowship(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: every call.
-		RuntimeCall::Utility(..) => true,
-		RuntimeCall::Multisig(..) => true,
-		RuntimeCall::FellowshipCollective(..) => true,
-		RuntimeCall::FellowshipReferenda(..) => true,
-		RuntimeCall::FellowshipCore(..) => true,
-
-		// Allowed: the calls marked `true`.
+		// Pallets with allowed calls: every call is listed.
+		RuntimeCall::Utility(call) => match call {
+			pallet_utility::Call::batch { .. } => true,
+			pallet_utility::Call::as_derivative { .. } => true,
+			pallet_utility::Call::batch_all { .. } => true,
+			pallet_utility::Call::dispatch_as { .. } => true,
+			pallet_utility::Call::force_batch { .. } => true,
+			pallet_utility::Call::with_weight { .. } => true,
+			pallet_utility::Call::if_else { .. } => true,
+			pallet_utility::Call::dispatch_as_fallible { .. } => true,
+			pallet_utility::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::Multisig(call) => match call {
+			pallet_multisig::Call::as_multi_threshold_1 { .. } => true,
+			pallet_multisig::Call::as_multi { .. } => true,
+			pallet_multisig::Call::approve_as_multi { .. } => true,
+			pallet_multisig::Call::cancel_as_multi { .. } => true,
+			pallet_multisig::Call::poke_deposit { .. } => true,
+			pallet_multisig::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::FellowshipCollective(call) => match call {
+			pallet_ranked_collective::Call::add_member { .. } => true,
+			pallet_ranked_collective::Call::promote_member { .. } => true,
+			pallet_ranked_collective::Call::demote_member { .. } => true,
+			pallet_ranked_collective::Call::remove_member { .. } => true,
+			pallet_ranked_collective::Call::vote { .. } => true,
+			pallet_ranked_collective::Call::cleanup_poll { .. } => true,
+			pallet_ranked_collective::Call::exchange_member { .. } => true,
+			pallet_ranked_collective::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::FellowshipReferenda(call) => match call {
+			pallet_referenda::Call::submit { .. } => true,
+			pallet_referenda::Call::place_decision_deposit { .. } => true,
+			pallet_referenda::Call::refund_decision_deposit { .. } => true,
+			pallet_referenda::Call::cancel { .. } => true,
+			pallet_referenda::Call::kill { .. } => true,
+			pallet_referenda::Call::nudge_referendum { .. } => true,
+			pallet_referenda::Call::one_fewer_deciding { .. } => true,
+			pallet_referenda::Call::refund_submission_deposit { .. } => true,
+			pallet_referenda::Call::slash_submission_deposit { .. } => true,
+			pallet_referenda::Call::set_metadata { .. } => true,
+			pallet_referenda::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::FellowshipCore(call) => match call {
+			pallet_core_fellowship::Call::bump { .. } => true,
+			pallet_core_fellowship::Call::set_params { .. } => true,
+			pallet_core_fellowship::Call::set_active { .. } => true,
+			pallet_core_fellowship::Call::approve { .. } => true,
+			pallet_core_fellowship::Call::induct { .. } => true,
+			pallet_core_fellowship::Call::promote { .. } => true,
+			pallet_core_fellowship::Call::promote_fast { .. } => true,
+			pallet_core_fellowship::Call::offboard { .. } => true,
+			pallet_core_fellowship::Call::submit_evidence { .. } => true,
+			pallet_core_fellowship::Call::import { .. } => true,
+			pallet_core_fellowship::Call::import_member { .. } => true,
+			pallet_core_fellowship::Call::set_partial_params { .. } => true,
+			pallet_core_fellowship::Call::__Ignore(..) => false,
+		},
 		RuntimeCall::FellowshipSalary(call) => match call {
 			pallet_salary::Call::init { .. } => true,
 			pallet_salary::Call::bump { .. } => true,
@@ -493,7 +646,7 @@ fn fellowship(c: &RuntimeCall) -> bool {
 			pallet_salary::Call::__Ignore(..) => false,
 		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -526,14 +679,64 @@ fn fellowship(c: &RuntimeCall) -> bool {
 /// Filter of [`ProxyType::Ambassador`].
 fn ambassador(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: every call.
-		RuntimeCall::Utility(..) => true,
-		RuntimeCall::Multisig(..) => true,
-		RuntimeCall::AmbassadorCollective(..) => true,
-		RuntimeCall::AmbassadorReferenda(..) => true,
-		RuntimeCall::AmbassadorCore(..) => true,
-
-		// Allowed: the calls marked `true`.
+		// Pallets with allowed calls: every call is listed.
+		RuntimeCall::Utility(call) => match call {
+			pallet_utility::Call::batch { .. } => true,
+			pallet_utility::Call::as_derivative { .. } => true,
+			pallet_utility::Call::batch_all { .. } => true,
+			pallet_utility::Call::dispatch_as { .. } => true,
+			pallet_utility::Call::force_batch { .. } => true,
+			pallet_utility::Call::with_weight { .. } => true,
+			pallet_utility::Call::if_else { .. } => true,
+			pallet_utility::Call::dispatch_as_fallible { .. } => true,
+			pallet_utility::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::Multisig(call) => match call {
+			pallet_multisig::Call::as_multi_threshold_1 { .. } => true,
+			pallet_multisig::Call::as_multi { .. } => true,
+			pallet_multisig::Call::approve_as_multi { .. } => true,
+			pallet_multisig::Call::cancel_as_multi { .. } => true,
+			pallet_multisig::Call::poke_deposit { .. } => true,
+			pallet_multisig::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::AmbassadorCollective(call) => match call {
+			pallet_ranked_collective::Call::add_member { .. } => true,
+			pallet_ranked_collective::Call::promote_member { .. } => true,
+			pallet_ranked_collective::Call::demote_member { .. } => true,
+			pallet_ranked_collective::Call::remove_member { .. } => true,
+			pallet_ranked_collective::Call::vote { .. } => true,
+			pallet_ranked_collective::Call::cleanup_poll { .. } => true,
+			pallet_ranked_collective::Call::exchange_member { .. } => true,
+			pallet_ranked_collective::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::AmbassadorReferenda(call) => match call {
+			pallet_referenda::Call::submit { .. } => true,
+			pallet_referenda::Call::place_decision_deposit { .. } => true,
+			pallet_referenda::Call::refund_decision_deposit { .. } => true,
+			pallet_referenda::Call::cancel { .. } => true,
+			pallet_referenda::Call::kill { .. } => true,
+			pallet_referenda::Call::nudge_referendum { .. } => true,
+			pallet_referenda::Call::one_fewer_deciding { .. } => true,
+			pallet_referenda::Call::refund_submission_deposit { .. } => true,
+			pallet_referenda::Call::slash_submission_deposit { .. } => true,
+			pallet_referenda::Call::set_metadata { .. } => true,
+			pallet_referenda::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::AmbassadorCore(call) => match call {
+			pallet_core_fellowship::Call::bump { .. } => true,
+			pallet_core_fellowship::Call::set_params { .. } => true,
+			pallet_core_fellowship::Call::set_active { .. } => true,
+			pallet_core_fellowship::Call::approve { .. } => true,
+			pallet_core_fellowship::Call::induct { .. } => true,
+			pallet_core_fellowship::Call::promote { .. } => true,
+			pallet_core_fellowship::Call::promote_fast { .. } => true,
+			pallet_core_fellowship::Call::offboard { .. } => true,
+			pallet_core_fellowship::Call::submit_evidence { .. } => true,
+			pallet_core_fellowship::Call::import { .. } => true,
+			pallet_core_fellowship::Call::import_member { .. } => true,
+			pallet_core_fellowship::Call::set_partial_params { .. } => true,
+			pallet_core_fellowship::Call::__Ignore(..) => false,
+		},
 		RuntimeCall::AmbassadorSalary(call) => match call {
 			pallet_salary::Call::init { .. } => true,
 			pallet_salary::Call::bump { .. } => true,
@@ -546,7 +749,7 @@ fn ambassador(c: &RuntimeCall) -> bool {
 			pallet_salary::Call::__Ignore(..) => false,
 		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -579,12 +782,36 @@ fn ambassador(c: &RuntimeCall) -> bool {
 /// Filter of [`ProxyType::Secretary`].
 fn secretary(c: &RuntimeCall) -> bool {
 	match c {
-		// Allowed: every call.
-		RuntimeCall::Utility(..) => true,
-		RuntimeCall::Multisig(..) => true,
-		RuntimeCall::SecretaryCollective(..) => true,
-
-		// Allowed: the calls marked `true`.
+		// Pallets with allowed calls: every call is listed.
+		RuntimeCall::Utility(call) => match call {
+			pallet_utility::Call::batch { .. } => true,
+			pallet_utility::Call::as_derivative { .. } => true,
+			pallet_utility::Call::batch_all { .. } => true,
+			pallet_utility::Call::dispatch_as { .. } => true,
+			pallet_utility::Call::force_batch { .. } => true,
+			pallet_utility::Call::with_weight { .. } => true,
+			pallet_utility::Call::if_else { .. } => true,
+			pallet_utility::Call::dispatch_as_fallible { .. } => true,
+			pallet_utility::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::Multisig(call) => match call {
+			pallet_multisig::Call::as_multi_threshold_1 { .. } => true,
+			pallet_multisig::Call::as_multi { .. } => true,
+			pallet_multisig::Call::approve_as_multi { .. } => true,
+			pallet_multisig::Call::cancel_as_multi { .. } => true,
+			pallet_multisig::Call::poke_deposit { .. } => true,
+			pallet_multisig::Call::__Ignore(..) => false,
+		},
+		RuntimeCall::SecretaryCollective(call) => match call {
+			pallet_ranked_collective::Call::add_member { .. } => true,
+			pallet_ranked_collective::Call::promote_member { .. } => true,
+			pallet_ranked_collective::Call::demote_member { .. } => true,
+			pallet_ranked_collective::Call::remove_member { .. } => true,
+			pallet_ranked_collective::Call::vote { .. } => true,
+			pallet_ranked_collective::Call::cleanup_poll { .. } => true,
+			pallet_ranked_collective::Call::exchange_member { .. } => true,
+			pallet_ranked_collective::Call::__Ignore(..) => false,
+		},
 		RuntimeCall::SecretarySalary(call) => match call {
 			pallet_salary::Call::init { .. } => true,
 			pallet_salary::Call::bump { .. } => true,
@@ -597,7 +824,7 @@ fn secretary(c: &RuntimeCall) -> bool {
 			pallet_salary::Call::__Ignore(..) => false,
 		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -632,7 +859,8 @@ fn secretary(c: &RuntimeCall) -> bool {
 /// Filter of [`ProxyType::Track`].
 fn track(c: &RuntimeCall, track: fellowship::tracks::TrackId) -> bool {
 	match c {
-		// Allowed: the calls marked with a condition, on this track.
+		// Pallets with allowed calls: every call is listed. The allowed ones are limited to this
+		// track.
 		RuntimeCall::FellowshipCollective(call) => match call {
 			pallet_ranked_collective::Call::add_member { .. } => false,
 			pallet_ranked_collective::Call::promote_member { .. } => false,
@@ -660,7 +888,7 @@ fn track(c: &RuntimeCall, track: fellowship::tracks::TrackId) -> bool {
 			pallet_referenda::Call::__Ignore(..) => false,
 		},
 
-		// Denied: every call.
+		// Pallets without allowed calls. Calls they get in the future are denied as well.
 		RuntimeCall::System(..) => false,
 		RuntimeCall::ParachainSystem(..) => false,
 		RuntimeCall::Timestamp(..) => false,
@@ -691,5 +919,24 @@ fn track(c: &RuntimeCall, track: fellowship::tracks::TrackId) -> bool {
 		RuntimeCall::AmbassadorTreasury(..) => false,
 		RuntimeCall::SecretaryCollective(..) => false,
 		RuntimeCall::SecretarySalary(..) => false,
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	/// Clippy can't reject `RuntimeCall::Pallet(..) => true`, so this test does.
+	#[test]
+	fn pallets_are_denied_or_list_their_calls() {
+		for (i, line) in include_str!("proxy.rs").lines().enumerate() {
+			let line = line.trim();
+			if line.starts_with("RuntimeCall::") {
+				assert!(
+					line.ends_with("(call) => match call {") || line.ends_with("(..) => false,"),
+					"proxy.rs:{}: list the calls of this pallet, or deny all of them: {line}",
+					i + 1,
+				);
+			}
+			assert!(!line.starts_with("_ => true"), "proxy.rs:{}: catch-all that allows", i + 1);
+		}
 	}
 }
