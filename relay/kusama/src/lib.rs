@@ -48,8 +48,8 @@ use frame_support::{
 		fungible::HoldConsideration,
 		tokens::{imbalance::ResolveTo, UnityOrOuterConversion},
 		ConstU32, ConstU8, ConstUint, Contains, Currency, EitherOf, EitherOfDiverse, EnsureOrigin,
-		EnsureOriginWithArg, FromContains, InstanceFilter, KeyOwnerProofSystem, LinearStoragePrice,
-		OnUnbalanced, PrivilegeCmp, ProcessMessage, ProcessMessageError, WithdrawReasons,
+		EnsureOriginWithArg, FromContains, KeyOwnerProofSystem, LinearStoragePrice, OnUnbalanced,
+		PrivilegeCmp, ProcessMessage, ProcessMessageError, WithdrawReasons,
 	},
 	weights::{
 		constants::{WEIGHT_PROOF_SIZE_PER_KB, WEIGHT_REF_TIME_PER_MICROS},
@@ -59,7 +59,7 @@ use frame_support::{
 };
 pub use frame_system::Call as SystemCall;
 use frame_system::EnsureRoot;
-use kusama_runtime_constants::{proxy::ProxyType, system_parachain::coretime::TIMESLICE_PERIOD};
+use kusama_runtime_constants::system_parachain::coretime::TIMESLICE_PERIOD;
 pub use pallet_balances::Call as BalancesCall;
 use pallet_grandpa::{fg_primitives, AuthorityId as GrandpaId};
 use pallet_session::historical as session_historical;
@@ -140,6 +140,10 @@ pub mod genesis_config_presets;
 // AHM v2 migration wiring. Kept out of the on-chain build.
 #[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 mod ahm_v2;
+
+// Proxy filters.
+mod proxy;
+pub use proxy::TransparentProxyType;
 
 // Weights used in the runtime.
 mod weights;
@@ -1228,152 +1232,6 @@ parameter_types! {
 	pub const AnnouncementDepositBase: Balance = deposit(1, 8);
 	pub const AnnouncementDepositFactor: Balance = deposit(0, 66);
 	pub const MaxPending: u16 = 32;
-}
-
-/// Transparent wrapper around the actual [`ProxyType`].
-///
-/// This is done to have [`ProxyType`] declared in a different crate (constants) and being able to
-/// implement [`InstanceFilter`] in this crate.
-#[derive(
-	Copy,
-	Clone,
-	Eq,
-	PartialEq,
-	Ord,
-	PartialOrd,
-	Encode,
-	Decode,
-	DecodeWithMemTracking,
-	Debug,
-	MaxEncodedLen,
-	Default,
-)]
-pub struct TransparentProxyType(pub ProxyType);
-
-impl From<TransparentProxyType> for ProxyType {
-	fn from(transparent_proxy_type: TransparentProxyType) -> Self {
-		transparent_proxy_type.0
-	}
-}
-
-impl scale_info::TypeInfo for TransparentProxyType {
-	type Identity = <ProxyType as TypeInfo>::Identity;
-
-	fn type_info() -> scale_info::Type {
-		ProxyType::type_info()
-	}
-}
-
-impl InstanceFilter<RuntimeCall> for TransparentProxyType {
-	fn filter(&self, c: &RuntimeCall) -> bool {
-		match self.0 {
-			ProxyType::Any => true,
-			ProxyType::NonTransfer => matches!(
-				c,
-				RuntimeCall::System(..) |
-				RuntimeCall::Babe(..) |
-				RuntimeCall::Timestamp(..) |
-				RuntimeCall::Indices(pallet_indices::Call::claim {..}) |
-				RuntimeCall::Indices(pallet_indices::Call::free {..}) |
-				RuntimeCall::Indices(pallet_indices::Call::freeze {..}) |
-				// Specifically omitting Indices `transfer`, `force_transfer`
-				// Specifically omitting the entire Balances pallet
-				RuntimeCall::Staking(..) |
-				RuntimeCall::Session(..) |
-				RuntimeCall::Grandpa(..) |
-				RuntimeCall::Treasury(..) |
-				RuntimeCall::Bounties(..) |
-				RuntimeCall::ChildBounties(..) |
-				RuntimeCall::ConvictionVoting(..) |
-				RuntimeCall::Referenda(..) |
-				RuntimeCall::FellowshipCollective(..) |
-				RuntimeCall::FellowshipReferenda(..) |
-				RuntimeCall::Whitelist(..) |
-				RuntimeCall::Claims(..) |
-				RuntimeCall::Utility(..) |
-				RuntimeCall::Society(..) |
-				RuntimeCall::Vesting(pallet_vesting::Call::vest {..}) |
-				RuntimeCall::Vesting(pallet_vesting::Call::vest_other {..}) |
-				// Specifically omitting Vesting `vested_transfer`, and `force_vested_transfer`
-				RuntimeCall::Scheduler(..) |
-				RuntimeCall::Proxy(..) |
-				RuntimeCall::Multisig(..) |
-				// Specifically omitting the entire Registrar pallet
-				RuntimeCall::Crowdloan(..) |
-				RuntimeCall::Slots(..) |
-				RuntimeCall::Auctions(..) | // Specifically omitting the entire XCM Pallet
-				RuntimeCall::VoterList(..) |
-				RuntimeCall::NominationPools(..) |
-				RuntimeCall::FastUnstake(..)
-			),
-			ProxyType::Governance => matches!(
-				c,
-				RuntimeCall::Treasury(..) |
-					RuntimeCall::Bounties(..) |
-					RuntimeCall::Utility(..) |
-					RuntimeCall::ChildBounties(..) |
-					// OpenGov calls
-					RuntimeCall::ConvictionVoting(..) |
-					RuntimeCall::Referenda(..) |
-					RuntimeCall::FellowshipCollective(..) |
-					RuntimeCall::FellowshipReferenda(..) |
-					RuntimeCall::Whitelist(..)
-			),
-			ProxyType::Staking => matches!(
-				c,
-				RuntimeCall::Staking(..) |
-					RuntimeCall::Session(..) |
-					RuntimeCall::Utility(..) |
-					RuntimeCall::FastUnstake(..) |
-					RuntimeCall::VoterList(..) |
-					RuntimeCall::NominationPools(..)
-			),
-			ProxyType::NominationPools => {
-				matches!(c, RuntimeCall::NominationPools(..) | RuntimeCall::Utility(..))
-			},
-			ProxyType::CancelProxy => {
-				matches!(
-					c,
-					RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }) |
-						RuntimeCall::Utility { .. } |
-						RuntimeCall::Multisig { .. }
-				)
-			},
-			ProxyType::Auction => matches!(
-				c,
-				RuntimeCall::Auctions(..) |
-					RuntimeCall::Crowdloan(..) |
-					RuntimeCall::Registrar(..) |
-					RuntimeCall::Slots(..)
-			),
-			ProxyType::Society => matches!(c, RuntimeCall::Society(..)),
-			ProxyType::Spokesperson => matches!(
-				c,
-				RuntimeCall::System(frame_system::Call::remark { .. }) |
-					RuntimeCall::System(frame_system::Call::remark_with_event { .. })
-			),
-			ProxyType::ParaRegistration => matches!(
-				c,
-				RuntimeCall::Registrar(paras_registrar::Call::reserve { .. }) |
-					RuntimeCall::Registrar(paras_registrar::Call::register { .. }) |
-					RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
-					RuntimeCall::Utility(pallet_utility::Call::batch_all { .. }) |
-					RuntimeCall::Utility(pallet_utility::Call::force_batch { .. }) |
-					RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy { .. })
-			),
-		}
-	}
-	fn is_superset(&self, o: &Self) -> bool {
-		match (self.0, o.0) {
-			(x, y) if x == y => true,
-			(ProxyType::Any, _) => true,
-			(_, ProxyType::Any) => false,
-			// `Auction` and `ParaRegistration` admit `Registrar` calls, which `NonTransfer` omits.
-			(ProxyType::NonTransfer, ProxyType::Auction | ProxyType::ParaRegistration) => false,
-			(ProxyType::NonTransfer, _) => true,
-			_ => false,
-		}
-	}
 }
 
 impl pallet_proxy::Config for Runtime {

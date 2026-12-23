@@ -42,6 +42,7 @@ pub mod ambassador;
 // Genesis preset configurations.
 pub mod genesis_config_presets;
 pub mod impls;
+mod proxy;
 mod weights;
 pub mod xcm_config;
 // Fellowship configurations.
@@ -83,7 +84,7 @@ use frame_support::{
 		fungible::HoldConsideration,
 		tokens::{imbalance::ResolveTo, UnityOrOuterConversion},
 		ConstBool, ConstU16, ConstU32, ConstU64, ConstU8, EitherOf, EitherOfDiverse, EnsureOrigin,
-		EnsureOriginWithArg, FromContains, InstanceFilter, LinearStoragePrice, TransformOrigin,
+		EnsureOriginWithArg, FromContains, LinearStoragePrice, TransformOrigin,
 	},
 	weights::{ConstantMultiplier, Weight},
 	PalletId,
@@ -356,6 +357,7 @@ parameter_types! {
 	MaxEncodedLen,
 	scale_info::TypeInfo,
 )]
+// What each type may call is in `proxy.rs`.
 pub enum ProxyType {
 	/// Fully permissioned proxy. Can execute any call on behalf of _proxied_.
 	#[default]
@@ -379,145 +381,6 @@ pub enum ProxyType {
 	/// key can only act on that track, with that Fellow's vote and deposits.
 	#[codec(index = 8)]
 	Track(fellowship::tracks::TrackId),
-}
-
-/// The track of an ongoing Fellowship referendum.
-///
-/// Reads the referendum from storage. Proxy filters aren't metered, but it's one read and only
-/// `ProxyType::Track` proxies do it.
-fn fellowship_track_of(index: u32) -> Option<fellowship::tracks::TrackId> {
-	use pallet_referenda::{ReferendumInfo, ReferendumInfoFor};
-	match ReferendumInfoFor::<Runtime, fellowship::FellowshipReferendaInstance>::get(index) {
-		Some(ReferendumInfo::Ongoing(status)) => Some(status.track),
-		_ => None,
-	}
-}
-
-/// `pallet_salary` calls that only pay the claimant itself.
-///
-/// Specifically omitting `payout_other`, which pays the claimant's salary to any account.
-macro_rules! own_salary_call {
-	() => {
-		pallet_salary::Call::init { .. } |
-			pallet_salary::Call::bump { .. } |
-			pallet_salary::Call::induct { .. } |
-			pallet_salary::Call::register { .. } |
-			pallet_salary::Call::payout { .. } |
-			pallet_salary::Call::check_payment { .. }
-	};
-}
-
-impl InstanceFilter<RuntimeCall> for ProxyType {
-	fn filter(&self, c: &RuntimeCall) -> bool {
-		match self {
-			ProxyType::Any => true,
-			ProxyType::NonTransfer => matches!(
-				c,
-				RuntimeCall::System(_) |
-					RuntimeCall::ParachainSystem(_) |
-					RuntimeCall::Timestamp(_) |
-					RuntimeCall::CollatorSelection(_) |
-					RuntimeCall::Session(_) |
-					RuntimeCall::Utility(_) |
-					RuntimeCall::Multisig(_) |
-					RuntimeCall::Proxy(_) |
-					RuntimeCall::Preimage(_) |
-					RuntimeCall::Alliance(_) |
-					RuntimeCall::AllianceMotion(_) |
-					RuntimeCall::FellowshipCollective(_) |
-					RuntimeCall::FellowshipReferenda(_) |
-					RuntimeCall::FellowshipCore(_) |
-					RuntimeCall::FellowshipSalary(own_salary_call!()) |
-					RuntimeCall::FellowshipTreasury(_) |
-					RuntimeCall::AmbassadorCollective(_) |
-					RuntimeCall::AmbassadorReferenda(_) |
-					RuntimeCall::AmbassadorCore(_) |
-					RuntimeCall::AmbassadorSalary(own_salary_call!()) |
-					RuntimeCall::AmbassadorTreasury(_)
-			),
-			ProxyType::CancelProxy => matches!(
-				c,
-				RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }) |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-			ProxyType::Collator => matches!(
-				c,
-				RuntimeCall::CollatorSelection { .. } |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-			ProxyType::Alliance => matches!(
-				c,
-				RuntimeCall::AllianceMotion { .. } |
-					RuntimeCall::Alliance { .. } |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-			ProxyType::Track(track) => match c {
-				RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
-					poll,
-					..
-				}) |
-				RuntimeCall::FellowshipReferenda(
-					pallet_referenda::Call::place_decision_deposit { index: poll },
-				) => fellowship_track_of(*poll) == Some(*track),
-				RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
-					proposal_origin,
-					..
-				}) => {
-					use pallet_referenda::TracksInfo as _;
-					fellowship::tracks::TracksInfo::track_for(proposal_origin) == Ok(*track)
-				},
-				_ => false,
-			},
-			ProxyType::Fellowship => matches!(
-				c,
-				RuntimeCall::FellowshipCollective { .. } |
-					RuntimeCall::FellowshipReferenda { .. } |
-					RuntimeCall::FellowshipCore { .. } |
-					RuntimeCall::FellowshipSalary(own_salary_call!()) |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-			ProxyType::Ambassador => matches!(
-				c,
-				RuntimeCall::AmbassadorCollective { .. } |
-					RuntimeCall::AmbassadorReferenda { .. } |
-					RuntimeCall::AmbassadorCore { .. } |
-					RuntimeCall::AmbassadorSalary(own_salary_call!()) |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-			ProxyType::Secretary => matches!(
-				c,
-				RuntimeCall::SecretaryCollective { .. } |
-					RuntimeCall::SecretarySalary(own_salary_call!()) |
-					RuntimeCall::Utility { .. } |
-					RuntimeCall::Multisig { .. }
-			),
-		}
-	}
-	fn is_superset(&self, o: &Self) -> bool {
-		match (self, o) {
-			(x, y) if x == y => true,
-			(ProxyType::Any, _) => true,
-			(_, ProxyType::Any) => false,
-			// Only list proxy types whose calls are all allowed by `NonTransfer`.
-			(
-				ProxyType::NonTransfer,
-				ProxyType::CancelProxy |
-				ProxyType::Collator |
-				ProxyType::Alliance |
-				ProxyType::Fellowship |
-				ProxyType::Ambassador |
-				ProxyType::Track(_),
-			) => true,
-			// It allows every Fellowship referenda and voting call.
-			(ProxyType::Fellowship, ProxyType::Track(_)) => true,
-			_ => false,
-		}
-	}
 }
 
 impl pallet_proxy::Config for Runtime {
